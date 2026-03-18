@@ -47,13 +47,23 @@ If $ARGUMENTS is a word or phrase (no "/", no file extension):
 
 ### Mode C — Full Project (Default)
 If $ARGUMENTS is empty:
-- Scan the entire project: all .ts, .tsx files, plus config files (app.json, package.json, .easignore, .gitignore, tsconfig.json)
-- Exclude: node_modules/, *.test.ts, *.spec.ts, __tests__/, *.d.ts, dist/, .expo/, assets/
+- Scan the entire project: all source files (auto-detect by stack — `.ts`, `.tsx`, `.js`, `.jsx`, `.svelte`, `.vue`, `.swift`, `.rs`, `.go`, `.py` etc.), plus config files (`app.json`, `package.json`, `vite.config.*`, `next.config.*`, `svelte.config.*`, `nuxt.config.*`, `vercel.json`, `netlify.toml`, `Dockerfile`, `.easignore`, `.gitignore`, `tsconfig.json`)
+- Exclude: `node_modules/`, `vendor/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `*.test.*`, `*.spec.*`, `__tests__/`, `tests/`, `*.d.ts`, `dist/`, `build/`, `.expo/`, `assets/`
 - The slug is "full"
 
 Print the resolved scope:
 
     Preflight scope: [description] ([N] source files)
+
+## Step 1b: Artifact Discovery (Optional Context)
+
+Scan for sibling framework artifacts (headers only — first 20 lines):
+- `.forge/foundation/stack-profile.md` → platform type, stack decisions
+- `.harden/reports/*.md` → most recent code review (avoid re-flagging code correctness issues)
+- `.architect/reports/*.md` → most recent structural report (avoid re-flagging structural issues)
+- `.pipeline/config.md` → project type, installed frameworks
+
+Context is OPTIONAL. Note which artifacts were found in the report.
 
 ## Step 2: Scan Each Domain
 
@@ -92,14 +102,16 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 - Look for timeout configuration on network calls
 
 **Check offline handling:**
-- Grep for NetInfo, @react-native-community/netinfo, or offline detection
+- **Native/RN**: Grep for NetInfo, @react-native-community/netinfo, or offline detection
+- **Web**: Grep for `navigator.onLine`, `online`/`offline` event listeners, Service Worker registration, Cache API usage
 - Check if the app gracefully degrades without network
 
-**Check AsyncStorage error paths:**
-- Grep for AsyncStorage calls — verify they have try/catch or .catch
+**Check storage error paths:**
+- **Native/RN**: Grep for AsyncStorage calls — verify they have try/catch or .catch
+- **Web**: Grep for localStorage/sessionStorage calls — verify they handle QuotaExceededError and disabled cookies. Check for IndexedDB usage with error handling.
 
 **Check race condition guards:**
-- Look for abort controllers, cleanup functions in useEffect returns
+- Look for abort controllers, cleanup functions in useEffect returns (React), onDestroy (Svelte), onUnmounted (Vue)
 - Check for stale closure guards (refs, mounted flags)
 
 ---
@@ -126,24 +138,27 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 ### Domain 4: Deployment
 
 **Check build config:**
-- Read app.json or app.config.ts — verify version, bundleIdentifier, scheme
-- Read .easignore — check for proper exclusions (docs, marketing, originals)
+- **Native/RN**: Read `app.json` or `app.config.ts` — verify version, bundleIdentifier, scheme. Read `.easignore` — check for proper exclusions.
+- **Web**: Read `vite.config.*`, `next.config.*`, `svelte.config.*`, `nuxt.config.*`, or `webpack.config.*` — verify build settings. Check `vercel.json`, `netlify.toml`, `Dockerfile`, or `docker-compose.yml` for deployment config. Check `.vercelignore`, `.dockerignore` for proper exclusions.
 
 **Check for debug code:**
-- Grep for __DEV__ usage — ensure dev-only code is properly gated
-- Grep for console.log NOT wrapped in __DEV__ checks
+- **Native/RN**: Grep for `__DEV__` usage — ensure dev-only code is properly gated
+- **Web**: Grep for `import.meta.env.DEV`, `process.env.NODE_ENV`, conditional dev-only code
+- **Both**: Grep for `console.log` NOT wrapped in dev checks
 
 **Check for dev URLs:**
-- Grep for "localhost", "127.0.0.1", "staging.", "dev." in non-test source files
-- Verify these are behind __DEV__ gates or in config files
+- Grep for `localhost`, `127.0.0.1`, `staging.`, `dev.` in non-test source files
+- Verify these are behind dev gates or in config files
 
 **Check env var handling:**
-- Grep for process.env or EXPO_PUBLIC_ references
+- **Native/RN**: Grep for `process.env` or `EXPO_PUBLIC_` references
+- **Web**: Grep for `import.meta.env`, `process.env`, `VITE_`, `NEXT_PUBLIC_`, `PUBLIC_` (SvelteKit) references
 - Verify env vars are not hardcoded (check for actual values vs. references)
-- Check for .env files accidentally committed
+- Check for `.env` files accidentally committed (not in `.gitignore`)
 
 **Check version management:**
-- Read app.json version and buildNumber/versionCode
+- **Native/RN**: Read `app.json` version and buildNumber/versionCode
+- **Web**: Read `package.json` version
 - Check if version follows semver
 
 ---
@@ -151,17 +166,17 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 ### Domain 5: Security
 
 **Check for hardcoded secrets:**
-- Grep for patterns that look like API keys: strings matching sk_, pk_, Bearer, token patterns
+- Grep for patterns that look like API keys: strings matching `sk_`, `pk_`, `Bearer`, token patterns
 - Grep for long alphanumeric strings (40+ chars) in source files
-- Check .gitignore for .env exclusion
+- Check `.gitignore` for `.env` exclusion
 
 **Check secure storage:**
-- Grep for expo-secure-store or SecureStore usage for sensitive data
-- Check if auth tokens are stored in AsyncStorage (insecure) vs SecureStore
+- **Native/RN**: Grep for `expo-secure-store` or `SecureStore` usage for sensitive data. Check if auth tokens are stored in AsyncStorage (insecure) vs SecureStore.
+- **Web**: Check if auth tokens use `httpOnly` secure cookies (preferred) vs `localStorage`/`sessionStorage` (insecure for tokens). Grep for `document.cookie` — verify `Secure`, `HttpOnly`, `SameSite` flags.
 
-**Check deep link validation:**
-- Grep for deep link handlers (Linking, useURL, expo-linking)
-- Verify parameters are validated before use
+**Check deep link / URL param validation:**
+- **Native/RN**: Grep for deep link handlers (`Linking`, `useURL`, `expo-linking`) — verify parameters validated before use
+- **Web**: Grep for URL search param usage (`useSearchParams`, `URLSearchParams`, `req.query`, `$page.url.searchParams`) — verify parameters validated and sanitized before use. Check for open redirect vectors via unvalidated URL params.
 
 **Check auth token handling:**
 - Look for token storage, refresh logic, expiry handling
@@ -169,6 +184,13 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 
 **Check input sanitization:**
 - Look for user input fields — verify input is validated/sanitized before use
+- **Web**: Check for XSS vectors — `dangerouslySetInnerHTML`, `{@html}` (Svelte), `v-html` (Vue), `innerHTML` assignments
+
+**Web-specific security (if web project):**
+- Check for Content Security Policy (CSP) headers or meta tags
+- Check for CORS configuration in API routes
+- Verify HTTPS enforcement (redirects, HSTS headers)
+- Check `robots.txt` doesn't expose sensitive paths
 
 ---
 
