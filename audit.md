@@ -78,8 +78,9 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 - Check if screens are wrapped in error boundaries
 
 **Check for crash reporting:**
-- Grep for crash reporting SDKs: "@sentry/react-native", "expo-updates", "crashlytics", "bugsnag"
-- Check package.json for crash reporting dependencies
+- **Native/RN**: Grep for "@sentry/react-native", "expo-updates", "crashlytics", "bugsnag"
+- **Web**: Grep for "@sentry/browser", "@sentry/nextjs", "@sentry/svelte", "@sentry/vue", "logrocket", "bugsnag-js", "Sentry.init"
+- Check package.json for crash/error reporting dependencies
 
 **Check for bare catch blocks:**
 - Grep for `catch` blocks — examine if they log, report, or silently swallow errors
@@ -119,7 +120,7 @@ For each of the 7 domains, run the detection patterns below. Sample up to 20 fil
 ### Domain 3: Testing
 
 **Check test file ratio:**
-- Glob for *.test.ts(x), *.spec.ts(x), __tests__/ — count test files
+- Glob for `*.test.*`, `*.spec.*`, `__tests__/`, `tests/` — count test files (covers `.ts`, `.tsx`, `.js`, `.jsx`, `.svelte`, `.vue`, `.py`, `.go`, `.rs`)
 - Count source files (excluding tests, types, assets)
 - Calculate ratio: test files / source files
 
